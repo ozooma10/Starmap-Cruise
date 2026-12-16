@@ -28,6 +28,7 @@ namespace CFS::Input
             Context::ShipHud,
             Context::ShipHudCruiseMode,
         };
+        constexpr std::int32_t kGamepadRightShoulder = 0x0200;
         constexpr std::uint32_t kShortUnbound = 0xFF;
         constexpr std::uint32_t kLongUnbound = 0x7FFFFFFF;
 
@@ -79,6 +80,10 @@ namespace CFS::Input
 
         Binding FindBinding(RawControlMap* a_controlMap, Device a_device, std::string_view a_event)
         {
+            if (!a_controlMap) {
+                return {};
+            }
+
             for (const auto contextId : kCruiseContexts) {
                 const auto* context = a_controlMap->contexts[static_cast<std::size_t>(contextId)];
                 if (!context) {
@@ -86,6 +91,9 @@ namespace CFS::Input
                 }
 
                 const auto& mappings = context->devices[static_cast<std::size_t>(a_device)];
+                if (!mappings.data) {
+                    continue;
+                }
                 for (std::uint8_t slot = 0; slot < 2; ++slot) {
                     for (std::uint32_t index = 0; index < mappings.size; ++index) {
                         const auto& mapping = mappings.data[index];
@@ -109,10 +117,18 @@ namespace CFS::Input
         REL::Relocation<RawControlMap**> singleton{ RE::ID::FreeCameraInputContext::Manager };
         auto* controlMap = *singleton;
 
+        auto gamepad = FindBinding(controlMap, Device::Gamepad, "LockCourse");
+        if (gamepad.code < 0 || gamepad.modifier >= 0) {
+            gamepad = {
+                .code = kGamepadRightShoulder,
+                .modifier = -1,
+            };
+        }
+
         return {
             .keyboard = FindBinding(controlMap, Device::Keyboard, "Cruise"),
             .mouse = FindBinding(controlMap, Device::Mouse, "Cruise"),
-            .gamepad = FindBinding(controlMap, Device::Gamepad, "SHMonocle"),
+            .gamepad = gamepad,
         };
     }
 }

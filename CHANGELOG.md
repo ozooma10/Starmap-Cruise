@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1 - 2026-12-16
+
+### Fixed
+
+- Resolved the gamepad Starmap button conflict between Cruise (`LB` / `L1`) and vanilla planet Scan / Resources (`LB` / `L1`) by binding gamepad Starmap Cruise to Starfield's Cruise Mode `LockCourse` control (`RB` / `R1` by default, with an `RB` fallback if unbound or chord-bound). Keyboard and mouse keep the player's `Cruise` binding (`T` by default), and HUD Cruise engagement still uses vanilla `SHMonocle`.
+
 ## 1.3.0 - 2026-10-14
 
 ### Added

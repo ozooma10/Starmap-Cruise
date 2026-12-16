@@ -4,7 +4,7 @@ Starmap Cruise adds a Cruise action to Starfield's system map.
 
 ## Usage
 
-While aboard your ship in space, open the system map from the pilot seat, a navigation console, or your personal starmap and highlight a supported destination. The added action uses the same keyboard or gamepad control that you have bound to Cruise:
+While aboard your ship in space, open the system map from the pilot seat, a navigation console, or your personal starmap and highlight a supported destination. On keyboard and mouse, the added action uses your Cruise binding (`T` by default); on a gamepad, it uses your Cruise Mode Lock Course binding (`RB` / `R1` by default) so `LB` / `L1` stays free for vanilla Starmap Scan and Resources/Hide:
 
 - **Tap** to close the map and mark the highlighted destination as your Cruise target. If Cruise is already active, the new course is requested immediately.
 - **Hold** while Cruise is inactive to close the map, engage Cruise, and turn on Autopilot for the highlighted destination.
