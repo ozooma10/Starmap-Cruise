@@ -1,7 +1,9 @@
 #include "Application/CruiseRuntime.h"
+#include "Starfield/MapExit.h"
 #include "Starfield/StarfieldBodyResolutionSource.h"
 #include "TestSuites.h"
 
+#include <chrono>
 #include <concepts>
 #include <optional>
 #include <stdexcept>
@@ -225,6 +227,72 @@ namespace
         );
     }
 
+    void TestStarmapExitEvents()
+    {
+        using namespace std::chrono_literals;
+        MapExit exit;
+        const MapExit::Clock::time_point now {};
+        std::vector<std::string_view> events;
+        const std::vector<std::string_view> expected {"DataMenu_SetMenuForQuickEntry", "StarMapMenu_OnExitStarMap"};
+        auto identity = CurrentIdentity;
+        const auto isCurrent = [] { return true; };
+        const auto dispatch = [&](std::string_view event) {
+            events.push_back(event);
+            return true;
+        };
+
+        for (int use = 0; use < 3; ++use) {
+            events.clear();
+            const auto result = exit.Dispatch(identity, now, isCurrent, dispatch);
+            Require(result.quickEntrySet && result.exitDispatched, "Starmap exit failed");
+            exit.OnClosed({identity.session - 1, identity.generation});
+            Require(!exit.AllowsAction(identity), "stale close re-enabled the action");
+            Require(!exit.Dispatch(identity, now, isCurrent, dispatch).exitDispatched, "pending exit dispatched twice");
+            Require(events == expected, "each exit must request the Starmap sound handler exactly once after quick entry");
+            exit.OnClosed(identity);
+            Require(!exit.TakeTimeout(now + 3s).IsValid(), "acknowledged exit timed out");
+            ++identity.session;
+        }
+
+        Require(exit.Dispatch(identity, now, isCurrent, dispatch).exitDispatched, "timeout setup failed");
+        Require(!exit.TakeTimeout(now + 2s).IsValid(), "early exit timeout");
+        Require(exit.TakeTimeout(now + 2001ms) == identity, "timeout lost the pending map session");
+        Require(exit.AllowsAction(identity) && !exit.TakeTimeout(now + 3s).IsValid(), "timeout did not release the action exactly once");
+    }
+
+    void TestStarmapExitFailures()
+    {
+        MapExit exit;
+        std::vector<std::string_view> events;
+        bool current = true;
+        bool replaceMovie = true;
+        std::string_view rejected;
+        const auto isCurrent = [&] { return current; };
+        const auto dispatch = [&](std::string_view event) {
+            events.push_back(event);
+            current = !replaceMovie;
+            return event != rejected;
+        };
+        const auto request = [&] { return exit.Dispatch(CurrentIdentity, {}, isCurrent, dispatch); };
+
+        const auto replaced = request();
+        Require(replaced.quickEntrySet && !replaced.exitDispatched && events.size() == 1, "replaced movie received an exit");
+        Require(!request().exitDispatched && events.size() == 1, "stale movie received UI events");
+
+        current = true;
+        replaceMovie = false;
+        rejected = "StarMapMenu_OnExitStarMap";
+        events.clear();
+        const auto failed = request();
+        Require(failed.quickEntrySet && !failed.exitDispatched && events.size() == 2, "failed exit bypassed Starmap cleanup");
+        Require(exit.AllowsAction(CurrentIdentity), "failed exit blocked a retry");
+
+        rejected = "DataMenu_SetMenuForQuickEntry";
+        events.clear();
+        const auto noQuickEntry = request();
+        Require(!noQuickEntry.quickEntrySet && noQuickEntry.exitDispatched && events.size() == 2, "quick-entry failure blocked Starmap exit");
+    }
+
     void TestFullTapFlow()
     {
         FakeBodyResolutionSource bodySource;
@@ -246,6 +314,7 @@ namespace
         const auto closed = runtime.OnMapClosed(CurrentIdentity);
 
         Require(closed.Succeeded(), "tap map-close observation was not handled");
+        Require(!runtime.OnMapClosed(CurrentIdentity).handled, "duplicate close acknowledged the same mark twice");
         Require(commands.calls.size() == 1, "plain mark issued an unexpected command after map close");
         Require(runtime.CurrentNavigationState().phase == ::NavigationPhase::Marked, "tap did not finish as a retained mark");
     }
@@ -412,6 +481,7 @@ namespace
 
         Require(runtime.ActivateMapAction(CurrentIdentity, ::MapActionGesture::HoldCompleted, ReadyEnvironment()).Succeeded(), "completed hold did not close the map");
         Require(runtime.OnMapClosed(CurrentIdentity).Succeeded(), "map close did not dispatch Cruise activation");
+        Require(!runtime.OnMapClosed(CurrentIdentity).handled, "duplicate map close activated Cruise twice");
         Require(runtime.OnCruiseChanged(true).Succeeded(), "Cruise activation did not dispatch the course request");
         Require(commands.lastCourseFollowedActivation, "Cruise runtime did not preserve the post-activation Autopilot requirement");
 
@@ -621,6 +691,8 @@ namespace
         Require(!runtime.CurrentNavigationState().destination, "map-close timeout retained an incomplete destination");
         Require(commands.calls.size() == 1, "map-close timeout dispatched an unexpected command");
         Require(!runtime.OnMapCloseTimedOut(CurrentIdentity), "repeated map-close timeout was accepted");
+        Require(runtime.ActivateMapAction(CurrentIdentity, ::MapActionGesture::Tap, ReadyEnvironment()).Succeeded(), "timed-out exit prevented retry");
+        Require(runtime.OnMapClosed(CurrentIdentity).Succeeded() && commands.calls.size() == 2, "retry did not close the map once");
     }
 
     void TestCruiseActivationTimeoutFallsBackAndRejectsLateObservation()
@@ -984,6 +1056,8 @@ namespace
 
     void RunTests()
     {
+        TestStarmapExitEvents();
+        TestStarmapExitFailures();
         TestFullTapFlow();
         TestStationAssignmentPrecedesCourseRequest();
         TestFailedStationAssignmentDiscardsSelection();

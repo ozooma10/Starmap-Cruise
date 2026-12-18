@@ -41,7 +41,6 @@ namespace
     constexpr auto MapMovieSettleTime = std::chrono::milliseconds(250);
     constexpr auto HudMovieSettleTime = std::chrono::milliseconds(250);
     constexpr auto HudPollInterval = std::chrono::milliseconds(50);
-    constexpr auto MapCloseTimeout = std::chrono::seconds(2);
     constexpr auto CruisePressTimeout = std::chrono::seconds(4);
     constexpr auto CourseLockTimeout = std::chrono::milliseconds(1500);
     constexpr auto RemoteWorldSettleTime = std::chrono::milliseconds(2500);
@@ -1029,6 +1028,10 @@ void StarfieldCruiseAdapter::DrainMapObservations()
 {
     auto observations = m_mapObservations.Drain();
 
+    if (observations.movieCreated || observations.lifecycleOverflowed) {
+        m_mapExit = {};
+    }
+
     if (observations.movieCreated) {
         HandleRemoteRouteResult(m_remoteRoute.OnMovieCreated(observations.movieGeneration));
         m_stationTargets.Invalidate();
@@ -1115,9 +1118,8 @@ void StarfieldCruiseAdapter::DrainMapObservations()
                 m_mapActionSurface->InvalidatePresentation();
             }
         } else {
-            m_pendingMapCloseIdentity = {};
-            m_mapCloseStarted = {};
             const bool activeSession = m_activeMapIdentity == observation.identity;
+            m_mapExit.OnClosed(observation.identity);
             const auto routeResult = m_remoteRoute.OnMapClosed(observation.identity);
             const auto closed = m_runtime.OnMapClosed(observation.identity);
             HandleRemoteRouteResult(routeResult);
@@ -1166,7 +1168,7 @@ void StarfieldCruiseAdapter::DrainMapObservations()
 
     if (observations.actionOverflowed) {
         REX::ERROR("StarfieldCruiseAdapter: multiple map actions arrived in one UI frame; all were rejected");
-    } else if (observations.action && observations.action->identity == m_activeMapIdentity) {
+    } else if (observations.action && observations.action->identity == m_activeMapIdentity && m_mapExit.AllowsAction(m_activeMapIdentity)) {
         auto gesture = MapActionGesture::Tap;
         auto environment = ReadMapActionEnvironment();
         const auto selection = m_runtime.CurrentSelection();
@@ -1464,8 +1466,7 @@ void StarfieldCruiseAdapter::DrainTravelObservations()
             m_remoteRoute.Cancel();
             m_runtime.OnLoadGame();
             m_stationTargets.Invalidate();
-            m_pendingMapCloseIdentity = {};
-            m_mapCloseStarted = {};
+            m_mapExit = {};
             m_pendingCourseId = 0;
             m_pendingCourseOperationId = 0;
             m_pendingCourseSource = CourseConfirmationSource::None;
@@ -2041,7 +2042,7 @@ MapActionEnvironment StarfieldCruiseAdapter::ReadMapActionEnvironment()
 
 void StarfieldCruiseAdapter::UpdateMapAction()
 {
-    if (!m_activeMapIdentity.IsValid()) {
+    if (!m_mapExit.AllowsAction(m_activeMapIdentity)) {
         m_mapActionInteractive.store(false, std::memory_order_release);
         return;
     }
@@ -2068,14 +2069,12 @@ void StarfieldCruiseAdapter::UpdateTimeouts()
         m_invalidFlightSince = {};
     }
 
-    if (m_pendingMapCloseIdentity.IsValid() && m_mapCloseStarted != Clock::time_point {} && now - m_mapCloseStarted > MapCloseTimeout) {
-        const auto identity = std::exchange(m_pendingMapCloseIdentity, {});
-        m_mapCloseStarted = {};
+    if (const auto identity = m_mapExit.TakeTimeout(now); identity.IsValid()) {
         ResetMapActionInput();
         m_stationTargets.CancelAssignment();
+        m_mapActionSurface->InvalidatePresentation();
         if (m_runtime.OnMapCloseTimedOut(identity)) {
             REX::WARN("StarfieldCruiseAdapter: map close timed out; incomplete selection discarded");
-            m_mapActionSurface->InvalidatePresentation();
         }
     }
 
@@ -2333,20 +2332,17 @@ bool StarfieldCruiseAdapter::DispatchMapClose()
     }
 
     auto* root = menu->uiMovie->asMovieRoot.get();
-    if (!IsCurrentMapMovie(root, identity)) {
+    const auto result = m_mapExit.Dispatch(
+        identity, Clock::now(),
+        [this, root, identity] { return IsCurrentMapMovie(root, identity); },
+        [root](const char* type) { return CFS::ScaleformEvents::DispatchUiEvent(root, type, nullptr); });
+    if (!result.exitDispatched) {
         return false;
     }
-
-    const bool quickEntrySet = CFS::ScaleformEvents::DispatchUiEvent(root, "DataMenu_SetMenuForQuickEntry", nullptr);
-    if (!quickEntrySet) {
-        REX::WARN("StarfieldCruiseAdapter: stock DataMenu quick-entry event failed before close-all");
-    }
-    if (!IsCurrentMapMovie(root, identity) || !CFS::ScaleformEvents::DispatchUiEvent(root, "GlobalFunc_CloseAllMenus", nullptr)) {
-        return false;
+    if (!result.quickEntrySet) {
+        REX::WARN("StarfieldCruiseAdapter: stock DataMenu quick-entry event failed before Starmap exit");
     }
 
-    m_pendingMapCloseIdentity = identity;
-    m_mapCloseStarted = Clock::now();
     REX::INFO("StarfieldCruiseAdapter: dispatched stock map close session={} generation={}", identity.session, identity.generation);
     return true;
 }

@@ -6,6 +6,7 @@
 #include "Presentation/Localization.h"
 #include "Starfield/HudObservationInbox.h"
 #include "Starfield/MapActionInputState.h"
+#include "Starfield/MapExit.h"
 #include "Starfield/MapObservationInbox.h"
 #include "Starfield/RemoteRouteBridge.h"
 #include "Starfield/ShipboardCruiseBridge.h"
@@ -198,8 +199,7 @@ private:
     OperationId m_nativeCruiseOperationId {0};
     Clock::time_point m_nativeCruiseStarted;
 
-    MapSessionIdentity m_pendingMapCloseIdentity;
-    Clock::time_point m_mapCloseStarted;
+    MapExit m_mapExit;
     FormID m_pendingCourseId {0};
     OperationId m_pendingCourseOperationId {0};
     CourseConfirmationSource m_pendingCourseSource {CourseConfirmationSource::None};
