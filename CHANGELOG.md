@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2 - 2026-12-18
+
+### Fixed
+
+- Fixed game audio staying quieter after closing the Starmap. Setting or clearing a Cruise target and starting Cruise now restore normal gameplay volume, even after repeated use.
+
 ## 1.3.1 - 2026-12-16
 
 ### Fixed
