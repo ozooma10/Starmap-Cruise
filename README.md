@@ -53,22 +53,3 @@ Generate `compile_commands.json`:
 ```powershell
 xmake project -k compile_commands
 ```
-
-### Checking cockpit audio
-
-The private OSF Test Harness scenario in `tools/Test-CruiseAudio.ps1` uses a disposable MO2 profile on an interactive cloud runner. Stage the deployed `Starmap Cruise.dll`, the harness's audio-capable `OSFTestInput.exe`, and a copy of the Tau Ceti II cockpit save as `pilot.sfs` in `build/audio-verification/live`. The fixture starts at 24 m/s with Cruise inactive. The scenario uses the default keyboard bindings and the 16:9 system map. Keep saves and recordings private.
-
-With permission to send input on the isolated runner, submit from the repository root in PowerShell 7.
-
-```powershell
-$hash = (Get-FileHash 'build/audio-verification/live/Starmap Cruise.dll').Hash
-$testArgs = @('-ExpectedHash', $hash, '-Interactive')
-& '..\..\OSF Test Harness\Submit-CloudTest.ps1' -Mod 'Starmap Cruise' -Case CruiseAudio `
-    -ScriptPath 'tools/Test-CruiseAudio.ps1' -RepoRoot $PWD.Path -SkipBuild `
-    -Include @('tools/Measure-CruiseAudio.ps1', 'build/audio-verification/live/*') `
-    -ExtraArgs $testArgs -TimeoutSeconds 360
-```
-
-The test checks the loaded DLL hash, taps T on Tau Ceti I three times, and checks each map exit. Add `'-Engage'` to `$testArgs` to hold T instead. This variant confirms each Autopilot lock, exits Cruise, and clears the previous mark with a tap before the next hold.
-
-Both variants record six seconds of Starfield process audio before the first action and after each return to normal flight. Music is disabled in the temporary profile. Each median RMS level over twenty 250 ms windows must stay within 1.5 dB of baseline. See `volume.json` in the fetched evidence and check that `result.json` reports cleanup. Recalculate with `./tools/Measure-CruiseAudio.ps1 -RunDirectory <evidence-directory>`.
